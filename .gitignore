@@ -33,3 +33,6 @@ htmlcov/
 *.key
 kaggle.json
 /PROJECT_BRIEF.md
+/results/dataset_inspection/**/gallery*.jpg
+/results/dataset_inspection/**/gallery*.png
+/results/
