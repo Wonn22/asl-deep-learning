@@ -37,3 +37,5 @@ kaggle.json
 /results/
 /docs/
 /tests/
+/graphify-out/
+/src/graphify-out/
