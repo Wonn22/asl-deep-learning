@@ -39,3 +39,4 @@ kaggle.json
 /tests/
 /graphify-out/
 /src/graphify-out/
+.sisyphus/
