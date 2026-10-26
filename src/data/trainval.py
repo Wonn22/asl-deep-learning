@@ -4,6 +4,7 @@ import csv
 import hashlib
 import json
 import re
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -52,12 +53,16 @@ def _sha256(path: Path) -> str:
 
 def _read_split(path: Path, expected_split: str) -> list[dict]:
     rows: list[dict] = []
+    seen_paths: set[str] = set()
     with path.open("r", newline="", encoding="utf-8") as stream:
         reader = csv.DictReader(stream)
         if reader.fieldnames != SPLIT_COLUMNS:
             raise ValueError(f"{path.name} columns differ from the locked split contract")
         for row in reader:
             rel = validate_safe_relative_path(row["relative_path"])
+            if rel in seen_paths:
+                raise ValueError(f"Duplicate relative path in {path.name}: {rel}")
+            seen_paths.add(rel)
             path_parts = Path(rel).parts
             if any(part.casefold() in {"asl_alphabet_test", "supplied_test"} for part in path_parts):
                 raise ValueError(f"{expected_split} row points into the supplied test set: {rel}")
@@ -72,6 +77,8 @@ def _read_split(path: Path, expected_split: str) -> list[dict]:
                 raise ValueError(f"class_id does not match mapping for {rel}")
             if not re.fullmatch(r"[0-9a-f]{64}", row["byte_sha256"]):
                 raise ValueError(f"Missing valid byte SHA-256 for {rel}")
+            if not re.fullmatch(r"[0-9a-f]{64}", row["pixel_sha256"]):
+                raise ValueError(f"Missing valid pixel SHA-256 for {rel}")
             if not re.fullmatch(r"[0-9a-f]{64}", row["group_id"]):
                 raise ValueError(f"Missing valid group id for {rel}")
             rows.append(row)
@@ -81,6 +88,7 @@ def _read_split(path: Path, expected_split: str) -> list[dict]:
 
 
 def verify_train_val_bundle(bundle_dir: Path | str) -> VerifiedTrainVal:
+    """Verify pinned metadata and exact isolation, not near-image or signer independence."""
     bundle = Path(bundle_dir).absolute()
     check_ancestry(bundle)
     bundle = bundle.resolve(strict=True)
@@ -121,18 +129,23 @@ def verify_train_val_bundle(bundle_dir: Path | str) -> VerifiedTrainVal:
 
     train_rows = _read_split(bundle / "train.csv", "train")
     val_rows = _read_split(bundle / "val.csv", "val")
-    train_paths = {row["relative_path"] for row in train_rows}
-    val_paths = {row["relative_path"] for row in val_rows}
-    train_groups = {row["group_id"] for row in train_rows}
-    val_groups = {row["group_id"] for row in val_rows}
-    if train_paths & val_paths or train_groups & val_groups:
-        raise ValueError("Train and validation paths/groups overlap")
+    # Group IDs alone cannot prove isolation: malformed/re-pinned metadata can
+    # assign distinct groups to identical source files or decoded images.
+    for key, description in (
+        ("relative_path", "paths"), ("group_id", "groups"),
+        ("byte_sha256", "byte hashes"), ("pixel_sha256", "pixel hashes"),
+    ):
+        if {row[key] for row in train_rows} & {row[key] for row in val_rows}:
+            raise ValueError(f"Train and validation {description} overlap")
     for name, rows in (("train", train_rows), ("val", val_rows)):
         if {row["effective_label"] for row in rows} != set(PRIMARY_CLASSES):
             raise ValueError(f"{name} partition does not contain all 27 primary classes")
         expected_count = summary.get("counts", {}).get(f"{name}_samples")
         if expected_count != len(rows):
             raise ValueError(f"{name} row count differs from summary")
+        declared_counts = summary.get("class_distribution", {}).get("actuals", {}).get(name)
+        if declared_counts is not None and dict(Counter(row["effective_label"] for row in rows)) != declared_counts:
+            raise ValueError(f"{name} per-class counts differ from summary")
     return VerifiedTrainVal(
         train_rows, val_rows, mapping, preprocessing, hashes,
         hashlib.sha256(summary_bytes).hexdigest(),
