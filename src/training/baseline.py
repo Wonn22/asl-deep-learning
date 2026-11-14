@@ -4,6 +4,7 @@ import argparse
 import csv
 import hashlib
 import json
+import math
 import os
 import platform
 import random
@@ -170,6 +171,21 @@ def _save_latest(output_dir: Path, model, optimizer, train_loader, state: dict) 
     })
 
 
+def _runtime_estimate(history: list[dict]) -> dict | None:
+    if len(history) < 2:
+        return None
+    observed = [row["epoch_seconds"] for row in history[:2]]
+    remaining = max(0, CONFIG["max_epochs"] - 2)
+    return {
+        "remaining_epochs_at_estimate": remaining,
+        "remaining_seconds_range": [min(observed) * remaining, max(observed) * remaining],
+        "observed_first_two_epoch_seconds": observed,
+        "first_two_train_seconds": [row["train_seconds"] for row in history[:2]],
+        "first_two_validation_seconds": [row["validation_seconds"] for row in history[:2]],
+        "note": "Range scales the faster/slower of the first two actual epochs; warmup, storage, and early stopping add uncertainty.",
+    }
+
+
 def run(dataset_root: Path, bundle_dir: Path, output_dir: Path, resume: bool = False) -> dict:
     root = Path(__file__).resolve().parents[2]
     raw_root = dataset_root.resolve(strict=True)
@@ -241,72 +257,128 @@ def run(dataset_root: Path, bundle_dir: Path, output_dir: Path, resume: bool = F
             raise ValueError("Latest checkpoint schema/config is incompatible with this runner")
         if latest.get("resolved_device") != str(device):
             raise ValueError("Resume device differs from the original run; refusing an inexact resume")
+
+        provenance_path = output_dir / "provenance.json"
+        if not provenance_path.is_file():
+            raise FileNotFoundError("Run provenance is missing; refusing resume")
+        provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
+
+        current_sources = _source_hashes(root)
+        saved_sources = provenance.get("source_sha256")
+        if saved_sources != current_sources:
+            raise ValueError(
+                "Source code hash mismatch on resume. Refusing to run with modified sources without explicit migration."
+            )
+        if provenance.get("bundle_summary_sha256") != loaders.verified.summary_sha256:
+            raise ValueError("Bundle summary SHA256 mismatch on resume")
+        if provenance.get("train_csv_sha256") != loaders.verified.artifact_sha256.get("train.csv"):
+            raise ValueError("Train CSV SHA256 mismatch on resume")
+        if provenance.get("val_csv_sha256") != loaders.verified.artifact_sha256.get("val.csv"):
+            raise ValueError("Val CSV SHA256 mismatch on resume")
+        if provenance.get("split_bundle") and Path(provenance["split_bundle"]).resolve() != bundle_root:
+            raise ValueError("Split bundle mismatch on resume")
+
+        provenance.setdefault("source_sha256_at_initialization", saved_sources)
+        resumed_at = datetime.now(timezone.utc).isoformat()
+        provenance.setdefault("resume_events", []).append({
+            "at_utc": resumed_at,
+            "from_epoch": latest.get("epoch"),
+            "reason": "resumed from the last completed-epoch snapshot after the prior invocation stopped",
+        })
+
         model.load_state_dict(latest["model_state_dict"], strict=True)
         optimizer.load_state_dict(latest["optimizer_state_dict"])
-        history = latest["history"]
-        state = {key: latest[key] for key in ("epoch", "best_validation_loss", "best_epoch", "epochs_without_improvement")}
-        state.update({"history": history, "resolved_device": str(device), "status": "running"})
-        _restore_rng(latest["rng_state"], loaders.train)
-        provenance_path = output_dir / "provenance.json"
-        if provenance_path.is_file():
-            provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
-            resumed_at = datetime.now(timezone.utc).isoformat()
-            provenance.setdefault("source_sha256_at_initialization", provenance.get("source_sha256"))
-            provenance["source_sha256"] = _source_hashes(root)
-            provenance.setdefault("resume_events", []).append({"at_utc": resumed_at, "from_epoch": state["epoch"], "reason": "resumed from the last completed-epoch snapshot after the prior invocation stopped"})
-        else:
-            raise FileNotFoundError("Run provenance is missing; refusing resume")
-        if state["epoch"] > 0 and not (output_dir / "best_validation.pt").is_file() and state["best_epoch"] != state["epoch"]:
-            raise FileNotFoundError("Best checkpoint is missing and cannot be reconstructed from the latest epoch")
-        # The latest checkpoint is the transaction boundary. A best checkpoint newer than it
-        # belongs to an epoch that must be replayed from the last completed optimizer/RNG state.
+        history = latest.get("history", [])
+        state = {
+            "epoch": latest["epoch"],
+            "best_validation_loss": latest.get("best_validation_loss"),
+            "best_epoch": latest.get("best_epoch"),
+            "epochs_without_improvement": latest.get("epochs_without_improvement", 0),
+            "history": history,
+            "resolved_device": str(device),
+            "status": latest.get("status", "running"),
+        }
+
+        expected_best_epoch = None
+        expected_best_loss = None
+        expected_best_record = None
+        if [record.get("epoch") for record in history] != list(range(1, int(state["epoch"]) + 1)):
+            raise ValueError("Latest checkpoint history does not match its completed epoch")
+        for record in history:
+            rec_loss = float(record["validation"]["loss"])
+            if not math.isfinite(rec_loss):
+                raise ValueError("Latest checkpoint history contains a non-finite validation loss")
+            if expected_best_loss is None or rec_loss < expected_best_loss:
+                expected_best_loss = rec_loss
+                expected_best_epoch = int(record["epoch"])
+                expected_best_record = record
+
+        if history and (state["best_epoch"] != expected_best_epoch
+                        or state["best_validation_loss"] != expected_best_loss
+                        or state["epochs_without_improvement"] != state["epoch"] - expected_best_epoch):
+            raise ValueError("Latest checkpoint selection state disagrees with its committed history")
+
         best_path = output_dir / "best_validation.pt"
-        if best_path.is_file():
+        best_exists = best_path.is_file()
+        rebuild_best = not best_exists and state["epoch"] > 0
+        if best_exists:
             _, best_metadata = load_checkpoint(best_path, map_location="cpu")
-            if int(best_metadata["epoch"]) > state["epoch"]:
-                raise ValueError("Best checkpoint is ahead of the latest committed epoch; refusing an ambiguous resume")
+            if best_metadata["model"]["model_id"] != CONFIG["model_id"]:
+                raise ValueError("Best checkpoint model identity differs from the dedicated CNN runner")
+            artifact_epoch = int(best_metadata["epoch"])
             artifact_loss = float(best_metadata["validation"]["loss"])
-            if state["best_validation_loss"] is None or artifact_loss < state["best_validation_loss"]:
-                state["best_validation_loss"] = artifact_loss
-                state["best_epoch"] = int(best_metadata["epoch"])
-        elif state["epoch"] > 0 and state["best_epoch"] == state["epoch"]:
-            latest_record = next((row for row in history if row["epoch"] == state["epoch"]), None)
-            if latest_record is None or not latest_record["improved_validation_loss"]:
-                raise ValueError("Latest checkpoint cannot reconstruct its missing best checkpoint")
-            save_checkpoint(best_path, handle, model, CONFIG, loaders.verified.class_mapping,
-                            loaders.verified.preprocessing, provenance, epoch=state["epoch"],
-                            validation=latest_record["validation"], overwrite=False)
-        elif state["epoch"] > 0:
-            raise FileNotFoundError("Best checkpoint is missing and cannot be reconstructed from the latest epoch")
-        if state["epoch"] >= CONFIG["max_epochs"]:
-            state["status"] = "completed_max_epochs"
-        elif state["epochs_without_improvement"] >= CONFIG["early_stopping"]["patience"]:
+            if artifact_epoch > state["epoch"]:
+                raise ValueError("Best checkpoint is ahead of the latest committed epoch; refusing an ambiguous resume")
+            rebuild_best = state["epoch"] > 0 and (
+                artifact_epoch != expected_best_epoch or artifact_loss != expected_best_loss
+            )
+            if rebuild_best and expected_best_epoch != state["epoch"]:
+                raise RuntimeError(
+                    f"Best checkpoint at {best_path} is stale (epoch {artifact_epoch}, loss {artifact_loss}) "
+                    f"relative to expected best epoch {expected_best_epoch} (loss {expected_best_loss}), "
+                    f"and cannot be safely reconstructed from latest epoch {state['epoch']}"
+                )
+        elif rebuild_best and expected_best_epoch != state["epoch"]:
+            raise FileNotFoundError(
+                f"Best checkpoint is missing and cannot be reconstructed from latest epoch {state['epoch']} "
+                f"(expected best epoch {expected_best_epoch})"
+            )
+
+        if rebuild_best:
+            save_checkpoint(
+                best_path, handle, model, CONFIG,
+                loaders.verified.class_mapping, loaders.verified.preprocessing,
+                provenance, epoch=state["epoch"],
+                validation=expected_best_record["validation"], overwrite=best_exists,
+            )
+
+        if state["epochs_without_improvement"] >= CONFIG["early_stopping"]["patience"]:
             state["status"] = "early_stopped"
+        elif state["epoch"] >= CONFIG["max_epochs"]:
+            state["status"] = "completed_max_epochs"
+
         _json_write(provenance_path, provenance)
         _write_history(output_dir, history)
+        estimated = _runtime_estimate(history)
+
+        # Restore RNG after reconciliation and artifact writes.
+        _restore_rng(latest["rng_state"], loaders.train)
     else:
         history = []
-        state = {"epoch": 0, "best_validation_loss": None, "best_epoch": None,
-                 "epochs_without_improvement": 0, "history": history,
-                 "resolved_device": str(device), "status": "running"}
+        state = {
+            "epoch": 0, "best_validation_loss": None, "best_epoch": None,
+            "epochs_without_improvement": 0, "history": history,
+            "resolved_device": str(device), "status": "running",
+        }
         _json_write(output_dir / "config.json", CONFIG)
         _json_write(output_dir / "provenance.json", provenance)
         _save_latest(output_dir, model, optimizer, loaders.train, state)
+        estimated = None
 
     started_run = time.monotonic()
-    estimated = None
-    if len(history) >= 2:
-        observed = [row["epoch_seconds"] for row in history[:2]]
-        remaining = max(0, CONFIG["max_epochs"] - state["epoch"])
-        estimated = {"remaining_epochs_at_estimate": remaining,
-                     "remaining_seconds_range": [min(observed) * remaining, max(observed) * remaining],
-                     "observed_first_two_epoch_seconds": observed,
-                     "first_two_train_seconds": [row["train_seconds"] for row in history[:2]],
-                     "first_two_validation_seconds": [row["validation_seconds"] for row in history[:2]],
-                     "note": "Range scales the faster/slower of the first two actual epochs; warmup, storage, and early stopping add uncertainty."}
     try:
         start_epoch = state["epoch"] + 1
-        if state["status"] == "early_stopped" or state["status"] == "completed_max_epochs":
+        if state["status"] in ("early_stopped", "completed_max_epochs"):
             start_epoch = CONFIG["max_epochs"] + 1
         for epoch in range(start_epoch, CONFIG["max_epochs"] + 1):
             loaders.train.dataset.set_epoch(epoch - 1)
@@ -325,13 +397,23 @@ def run(dataset_root: Path, bundle_dir: Path, output_dir: Path, resume: bool = F
                 state["epochs_without_improvement"] = 0
             else:
                 state["epochs_without_improvement"] += 1
-            record = {"epoch": epoch, "train": train_metrics, "validation": val_metrics,
-                      "train_seconds": train_seconds, "validation_seconds": validation_seconds,
-                      "epoch_seconds": epoch_seconds, "improved_validation_loss": improved,
-                      "epochs_without_improvement": state["epochs_without_improvement"]}
+            record = {
+                "epoch": epoch, "train": train_metrics, "validation": val_metrics,
+                "train_seconds": train_seconds, "validation_seconds": validation_seconds,
+                "epoch_seconds": epoch_seconds, "improved_validation_loss": improved,
+                "epochs_without_improvement": state["epochs_without_improvement"],
+            }
             history.append(record)
-            state.update({"epoch": epoch, "history": history, "status": "running"})
-            # Commit model/optimizer/RNG/history together before writing the separate best artifact.
+
+            if state["epochs_without_improvement"] >= CONFIG["early_stopping"]["patience"]:
+                state["status"] = "early_stopped"
+            elif epoch >= CONFIG["max_epochs"]:
+                state["status"] = "completed_max_epochs"
+            else:
+                state["status"] = "running"
+
+            state.update({"epoch": epoch, "history": history})
+            # Save latest first so an interrupted best write can be recovered from it.
             _save_latest(output_dir, model, optimizer, loaders.train, state)
             if improved:
                 save_checkpoint(
@@ -342,50 +424,43 @@ def run(dataset_root: Path, bundle_dir: Path, output_dir: Path, resume: bool = F
                 )
             _write_history(output_dir, history)
             if epoch == 2:
-                remaining = max(0, CONFIG["max_epochs"] - epoch)
-                observed = [row["epoch_seconds"] for row in history[-2:]]
-                estimate = {"remaining_epochs_at_estimate": remaining,
-                            "remaining_seconds_range": [min(observed) * remaining, max(observed) * remaining],
-                            "observed_first_two_epoch_seconds": observed,
-                            "first_two_train_seconds": [row["train_seconds"] for row in history[-2:]],
-                            "first_two_validation_seconds": [row["validation_seconds"] for row in history[-2:]],
-                            "note": "Range scales the faster/slower of the first two actual epochs; warmup, storage, and early stopping add uncertainty."}
-                estimated = estimate
-                print(f"RUNTIME_ESTIMATE_AFTER_EPOCH_2 {json.dumps(estimate)}", flush=True)
-            print(json.dumps({"epoch": epoch, "train": train_metrics, "validation": val_metrics,
-                              "train_seconds": train_seconds, "validation_seconds": validation_seconds,
-                              "best_epoch": state["best_epoch"], "best_validation_loss": state["best_validation_loss"],
-                              "epochs_without_improvement": state["epochs_without_improvement"]}), flush=True)
-            report = {"status": "running", "epochs_completed": epoch, "best_epoch": state["best_epoch"],
-                      "best_validation_loss": state["best_validation_loss"], "runtime_estimate_after_epoch_2": estimated,
-                      "actual_elapsed_seconds": time.monotonic() - started_run,
-                      "early_stopping_patience": CONFIG["early_stopping"]["patience"], "history": history}
+                estimated = _runtime_estimate(history)
+                print(f"RUNTIME_ESTIMATE_AFTER_EPOCH_2 {json.dumps(estimated)}", flush=True)
+            print(json.dumps({
+                "epoch": epoch, "train": train_metrics, "validation": val_metrics,
+                "train_seconds": train_seconds, "validation_seconds": validation_seconds,
+                "best_epoch": state["best_epoch"], "best_validation_loss": state["best_validation_loss"],
+                "epochs_without_improvement": state["epochs_without_improvement"],
+            }), flush=True)
+            report = {
+                "status": state["status"], "epochs_completed": epoch, "best_epoch": state["best_epoch"],
+                "best_validation_loss": state["best_validation_loss"], "runtime_estimate_after_epoch_2": estimated,
+                "actual_elapsed_seconds": time.monotonic() - started_run,
+                "early_stopping_patience": CONFIG["early_stopping"]["patience"], "history": history,
+            }
             _json_write(output_dir / "run_report.json", report)
-            if state["epochs_without_improvement"] >= CONFIG["early_stopping"]["patience"]:
-                state["status"] = "early_stopped"
+            if state["status"] in ("early_stopped", "completed_max_epochs"):
                 break
-        else:
-            if state["status"] != "early_stopped":
-                state["status"] = "completed_max_epochs"
     except KeyboardInterrupt:
         state["status"] = "interrupted"
-        _json_write(output_dir / "run_report.json", {"status": "interrupted", "last_committed_epoch": state["epoch"],
-                      "note": "Partial-epoch state discarded; latest_resumable.pt remains the last completed-epoch snapshot."})
+        _json_write(output_dir / "run_report.json", {
+            "status": "interrupted", "last_committed_epoch": state["epoch"],
+            "note": "Partial-epoch state discarded; latest_resumable.pt remains the last completed-epoch snapshot.",
+        })
         raise
     except Exception as exc:
         state["status"] = "interrupted_after_error"
-        _json_write(output_dir / "run_report.json", {"status": state["status"], "error": repr(exc),
-                      "epochs_completed": state["epoch"], "best_epoch": state["best_epoch"],
-                      "best_validation_loss": state["best_validation_loss"], "runtime_estimate_after_epoch_2": estimated,
-                      "completed_epoch_seconds": sum(row["epoch_seconds"] for row in history),
-                      "actual_elapsed_seconds_this_invocation": time.monotonic() - started_run, "history": history,
-                      "latest_snapshot_preserved": True})
+        _json_write(output_dir / "run_report.json", {
+            "status": state["status"], "error": repr(exc),
+            "epochs_completed": state["epoch"], "best_epoch": state["best_epoch"],
+            "best_validation_loss": state["best_validation_loss"], "runtime_estimate_after_epoch_2": estimated,
+            "completed_epoch_seconds": sum(row["epoch_seconds"] for row in history),
+            "actual_elapsed_seconds_this_invocation": time.monotonic() - started_run, "history": history,
+            "latest_snapshot_preserved": True,
+        })
         raise
 
     duration = sum(row["epoch_seconds"] for row in history)
-    _write_history(output_dir, history)
-    state["history"] = history
-    _save_latest(output_dir, model, optimizer, loaders.train, state)
     if not (output_dir / "best_validation.pt").is_file():
         raise RuntimeError("Training ended without a best-validation checkpoint")
     best_handle, best_metadata = load_checkpoint(output_dir / "best_validation.pt", map_location="cpu")
@@ -399,16 +474,24 @@ def run(dataset_root: Path, bundle_dir: Path, output_dir: Path, resume: bool = F
         "architecture_fingerprint_matches": best_metadata["model"]["architecture_fingerprint"] == model_metadata(handle)["architecture_fingerprint"],
         "class_mapping_matches_locked_bundle": best_metadata["class_mapping"] == loaders.verified.class_mapping,
         "preprocessing_matches_locked_bundle": best_metadata["preprocessing"] == loaders.verified.preprocessing,
+        "best_epoch_matches_selected_state": int(best_metadata["epoch"]) == state["best_epoch"],
+        "best_loss_matches_selected_state": float(best_metadata["validation"]["loss"]) == float(state["best_validation_loss"]),
         "validation_batch_shape": list(val_batch.shape),
         "logits_shape": list(logits.shape),
         "logits_finite": bool(torch.isfinite(logits).all()),
     }
-    if (verification["model_id"] != "custom_cnn" or not verification["architecture_fingerprint_matches"]
-            or not verification["class_mapping_matches_locked_bundle"] or not verification["preprocessing_matches_locked_bundle"]
-            or logits.ndim != 2 or logits.shape[1] != 27 or not verification["logits_finite"]):
+    if (verification["model_id"] != "custom_cnn"
+            or not verification["architecture_fingerprint_matches"]
+            or not verification["class_mapping_matches_locked_bundle"]
+            or not verification["preprocessing_matches_locked_bundle"]
+            or not verification["best_epoch_matches_selected_state"]
+            or not verification["best_loss_matches_selected_state"]
+            or logits.ndim != 2
+            or logits.shape[0] != val_batch.shape[0]
+            or logits.shape[1] != 27
+            or not verification["logits_finite"]):
         raise RuntimeError(f"Best-checkpoint validation failed: {verification}")
-    state["status"] = state["status"] if state["status"] == "early_stopped" else "completed"
-    _save_latest(output_dir, model, optimizer, loaders.train, state)
+
     final_report = {
         "run_id": provenance.get("run_id"), "status": state["status"], "run_kind": "approved_custom_cnn_baseline",
         "scope": "full_locked_train_validation_partitions", "test_partition_access": "not_used",

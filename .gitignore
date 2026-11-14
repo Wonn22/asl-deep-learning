@@ -40,3 +40,14 @@ kaggle.json
 /graphify-out/
 /src/graphify-out/
 .sisyphus/
+/.graphifyignore
+
+# Hanya README.md di root yang boleh dipush; markdown lain tetap lokal.
+*.md
+!/README.md
+# Kode uji dan skrip scratch tidak dipush.
+/tests/
+test_*.py
+*_test.py
+/scratch/
+/tmp/

@@ -1,0 +1,28 @@
+{
+  "note": "Copies of validation-selected frozen v2 checkpoints. Source: results/model_stage/20261026/trainval_v2_baselines_run01. Hashes match results/evaluation/20261026/frozen_v2_test_run01/freeze_manifest.json.",
+  "models": {
+    "custom_cnn": {
+      "file": "models/custom_cnn.pt",
+      "sha256": "e776c6aece266591c152c05cb320a92f1d9aefa15adfac0009c2b42bebbe6679",
+      "bytes": 345982
+    },
+    "resnet18": {
+      "file": "models/resnet18.pt",
+      "sha256": "369e1d7801d6b545aa712abfd9709aa4dc7275c47c14b450e78db245676a7bfe",
+      "bytes": 44850708
+    },
+    "mobilenet_v3_small": {
+      "file": "models/mobilenet_v3_small.pt",
+      "sha256": "0171dddd98646c95168cf956a2adaa770102bff25c3dd2d8c63befbdc223045d",
+      "bytes": 6325410
+    }
+  },
+  "class_mapping.json": {
+    "sha256": "679e725ec20b68ee73a1ea2caa72020a97be5404695f250b504d1e9ef479a022",
+    "matches_evaluation_copy": false
+  },
+  "preprocessing.json": {
+    "sha256": "66ac68c35fa82e7d1a8aae4ebe0f95f9a295905027019332d6952563c2c47c7e",
+    "matches_evaluation_copy": false
+  }
+}

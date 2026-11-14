@@ -1,0 +1,48 @@
+{
+  "color_mode": "RGB",
+  "eval_augmentation": {
+    "type": "deterministic_none"
+  },
+  "input_shape": [
+    3,
+    224,
+    224
+  ],
+  "normalization": {
+    "mean": [
+      0.485,
+      0.456,
+      0.406
+    ],
+    "scale": "0..1",
+    "std": [
+      0.229,
+      0.224,
+      0.225
+    ]
+  },
+  "protocol": "shared_primary27_common_protocol",
+  "resize": {
+    "antialias": true,
+    "height": 224,
+    "interpolation": "bilinear",
+    "width": 224
+  },
+  "train_augmentation": {
+    "affine_degrees": [
+      -10.0,
+      10.0
+    ],
+    "brightness_jitter": 0.1,
+    "contrast_jitter": 0.1,
+    "horizontal_flip": false,
+    "scale_range": [
+      0.95,
+      1.05
+    ],
+    "translate_percent": [
+      -0.05,
+      0.05
+    ]
+  }
+}
