@@ -48,6 +48,7 @@ kaggle.json
 # Dataset mentah dan cadangan tidak dipush.
 /archive/
 /ASL_backup/
+/AI_DOCS/
 *.zip
 *.sha256
 # Kode uji dan skrip scratch tidak dipush.
