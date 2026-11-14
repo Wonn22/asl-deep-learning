@@ -45,6 +45,11 @@ kaggle.json
 # Hanya README.md di root yang boleh dipush; markdown lain tetap lokal.
 *.md
 !/README.md
+# Dataset mentah dan cadangan tidak dipush.
+/archive/
+/ASL_backup/
+*.zip
+*.sha256
 # Kode uji dan skrip scratch tidak dipush.
 /tests/
 test_*.py
