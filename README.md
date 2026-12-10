@@ -28,3 +28,59 @@ Tujuan proyek ada di [PROJECT_BRIEF.md](PROJECT_BRIEF.md). **Mulai membaca dari
 Catatan: nama folder di `results/` dan `data/splits/` sengaja tidak diubah karena
 dirujuk langsung oleh kode (`evaluate.py`, `benchmark.py`, runner training) dan oleh
 manifest/hash checkpoint beku.
+
+## Aplikasi webcam
+
+Buat environment aplikasi terpisah dan pasang dependensinya:
+
+```powershell
+py -3.12 -m venv .venv-app
+.\.venv-app\Scripts\python.exe -m pip install -r requirements-app.txt
+```
+
+Jalankan klasifikasi webcam berikut (pertama kali, model hand landmarker resmi MediaPipe diunduh ke models/mediapipe/):
+
+
+```powershell
+.\.venv-app\Scripts\python.exe -m src.app.webcam --model mobilenet_v3_small
+```
+
+Gunakan `--device cpu` untuk inferensi CPU, `--camera 1` untuk kamera lain, atau `--source path\to\video.mp4` untuk masukan offline. Opsi `--no-display --max-frames 60` mencetak ringkasan dalam JSON. Pad bawaan 0.25. Flip input bawaan `auto` membalik crop saat handedness MediaPipe pada frame kamera asli (sebelum preview dicerminkan) terbaca `Left`; gunakan `--flip-input on|off` untuk memilih manual. `--mirror` hanya membalik preview. Jendela **Model input** aktif secara bawaan; matikan dengan `--no-debug`.
+
+Mode kuis memilih huruf acak tanpa pengulangan secara bawaan:
+
+```powershell
+.\.venv-app\Scripts\python.exe -m src.app.webcam --model mobilenet_v3_small --mode quiz --quiz-count 10 --quiz-seed 42
+```
+
+Tahan pose yang benar hingga lingkaran penuh. `--quiz-time 8`, `--quiz-hold 0.8`, `--quiz-threshold 0.60`, `--quiz-difficulty lenient`, `--quiz-letters A,M,N`, dan `--quiz-count 10` mengatur sesi. Kuis mendukung `--no-display --max-frames` untuk smoke run; setiap hasil soal dicatat langsung ke `captures/quiz/` sebagai JSONL, termasuk nomor ronde dan soal.
+
+Saat preview berjalan, `f` menggilir auto → on → off, `[` / `]` mengubah pad 0.05, `d` mengubah jendela debug, `s` menyimpan snapshot (free) atau melewati soal (quiz), dan `q` / Esc keluar. Dalam kuis, `space` / `n` lanjut setelah hasil; `r` memulai ronde baru.
+
+## Model landmark (v3, disarankan untuk webcam)
+
+Classifier kecil di atas 21 titik landmark tangan MediaPipe. Tidak bergantung pada warna, latar, atau ukuran crop.
+
+```powershell
+.\.venv-app\Scripts\python.exe -m src.app.webcam --model landmark_mlp
+```
+
+Bila dua huruf punya probabilitas berdekatan (selisih < 0.20), label menampilkan keduanya, misalnya `Q / H`. Checkpoint dibaca dari `models/landmark_mlp.pt` (diabaikan git, `*.pt`); buat ulang dengan:
+
+```powershell
+.\.venv-app\Scripts\python.exe src\v3\build_cache.py
+.\.venv-app\Scripts\python.exe src\v3\build_external_cache.py
+.\.venv-app\Scripts\python.exe src\v3\train_mlp.py --external-train P1 P2 P3 P4 P5 P6 P7 --external-val P8 --external-test P9 P10 --out-dir results\v3\landmark_mlp_hg
+copy results\v3\landmark_mlp_hg\landmark_mlp.pt models\landmark_mlp.pt
+```
+
+## Sumber data dan model terlatih
+
+| Sumber | Peran | Tautan |
+|---|---|---|
+| ASL Alphabet (grassknoted) | Training utama | https://www.kaggle.com/datasets/grassknoted/asl-alphabet |
+| ASL-HG, 10 signer, CC BY 4.0 (Mendeley Data) | Training signer P1-P7, validasi P8, uji P9-P10 untuk model landmark | https://data.mendeley.com/datasets/j4y5w2c8w9 |
+| MediaPipe Hand Landmarker (Google) | Deteksi tangan dan landmark, tidak dilatih ulang | https://developers.google.com/mediapipe/solutions/vision/hand_landmarker/python |
+| Bobot ImageNet torchvision (ResNet18, MobileNetV3-Small) | Inisialisasi model CNN v2 | https://pytorch.org/vision/stable/models.html |
+
+Untuk laporan, salin judul lengkap, penulis, dan DOI ASL-HG dari halaman Mendeley di atas (belum diverifikasi di sini).

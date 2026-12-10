@@ -27,6 +27,7 @@ htmlcov/
 !.env.example
 /.torch/
 /cache/
+/captures/
 /secrets/
 *.pem
 *.key
@@ -57,3 +58,15 @@ test_*.py
 *_test.py
 /scratch/
 /tmp/
+*.task
+
+# Ruflo local secrets and runtime data
+.env.local
+.env.*.local
+.claude-flow/data/
+.claude-flow/logs/
+.claude-flow/sessions/
+# Ruflo and agent scaffolding stays local; only project code is pushed.
+/.claude/
+/.claude-flow/
+/.swarm/
