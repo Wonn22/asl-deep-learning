@@ -61,7 +61,7 @@ def train_variant(train, val, with_distances: bool, args, device) -> tuple[Landm
     tr_t = torch.from_numpy(tr_y).to(device)
     history, best, best_state, bad = [], float("inf"), None, 0
     for epoch in range(args.epochs):
-        tr_x = torch.from_numpy(landmark_features(augment_landmarks(tr_lm, rng), tr_hand, with_distances=with_distances)).to(device)
+        tr_x = torch.from_numpy(landmark_features(augment_landmarks(tr_lm, rng, roll_deg=args.roll_deg), tr_hand, with_distances=with_distances)).to(device)
         model.train()
         perm = torch.randperm(len(tr_t), device=device)
         total = 0.0
@@ -90,7 +90,7 @@ def train_variant(train, val, with_distances: bool, args, device) -> tuple[Landm
     return model.eval(), history
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Train the landmark MLP; picks plain vs distance features by validation loss.")
     parser.add_argument("--data-root", type=Path, default=DEFAULT_DATA_ROOT)
     parser.add_argument("--epochs", type=int, default=200)
@@ -105,6 +105,12 @@ def main() -> None:
     parser.add_argument("--external-train", nargs="*", default=[], help="ASL-HG signers added to training, e.g. P1 P2")
     parser.add_argument("--external-val", nargs="*", default=[], help="ASL-HG signers added to validation")
     parser.add_argument("--external-test", nargs="*", default=[], help="ASL-HG signers held out and reported per signer")
+    parser.add_argument("--roll-deg", type=float, default=20.0, help="Max random in-plane rotation of the hand during training")
+    return parser
+
+
+def main() -> None:
+    parser = build_parser()
     args = parser.parse_args()
     overlap = set(args.external_train) & set(args.external_val) | set(args.external_test) & (
         set(args.external_train) | set(args.external_val))
@@ -135,7 +141,7 @@ def main() -> None:
     config = {"external_train": args.external_train, "external_val": args.external_val,
               "external_test": args.external_test, "with_distances": winner, "hidden": list(args.hidden), "dropout": args.dropout, "lr": args.lr,
               "weight_decay": args.weight_decay, "batch_size": args.batch_size, "seed": args.seed,
-              "augmentation": {"roll_deg": 20, "tilt_deg": 10, "scale": 0.10, "jitter_of_palm": 0.01},
+              "augmentation": {"roll_deg": args.roll_deg, "tilt_deg": 10, "scale": 0.10, "jitter_of_palm": 0.01},
               "selection": "validation loss only"}
     model, history, best = results[winner]
     save_mlp(out_dir / "landmark_mlp.pt", model.cpu(), MLP_CLASSES, config, best)

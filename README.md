@@ -70,8 +70,9 @@ Bila dua huruf punya probabilitas berdekatan (selisih < 0.20), label menampilkan
 ```powershell
 .\.venv-app\Scripts\python.exe src\v3\build_cache.py
 .\.venv-app\Scripts\python.exe src\v3\build_external_cache.py
-.\.venv-app\Scripts\python.exe src\v3\train_mlp.py --external-train P1 P2 P3 P4 P5 P6 P7 --external-val P8 --external-test P9 P10 --out-dir results\v3\landmark_mlp_hg
-copy results\v3\landmark_mlp_hg\landmark_mlp.pt models\landmark_mlp.pt
+.\.venv-app\Scripts\python.exe src\v3\train_mlp.py --external-train P1 P2 P3 P4 P5 P6 P7 P8 P9 --external-val P10 --out-dir results\v3\landmark_mlp_final
+copy results\v3\landmark_mlp_final\landmark_mlp.pt models\landmark_mlp.pt
+.\.venv-app\Scripts\python.exe src\v3\cv_signers.py   # uji antar-signer: 5 putaran, 2 signer ditahan per putaran
 ```
 
 ## Sumber data dan model terlatih
@@ -79,7 +80,7 @@ copy results\v3\landmark_mlp_hg\landmark_mlp.pt models\landmark_mlp.pt
 | Sumber | Peran | Tautan |
 |---|---|---|
 | ASL Alphabet (grassknoted) | Training utama | https://www.kaggle.com/datasets/grassknoted/asl-alphabet |
-| ASL-HG, 10 signer, CC BY 4.0 (Mendeley Data) | Training signer P1-P7, validasi P8, uji P9-P10 untuk model landmark | https://data.mendeley.com/datasets/j4y5w2c8w9 |
+| ASL-HG, 10 signer, CC BY 4.0 (Mendeley Data) | Training signer P1-P9, validasi P10 untuk model landmark; akurasi antar-signer diukur dengan `src\v3\cv_signers.py` | https://data.mendeley.com/datasets/j4y5w2c8w9 |
 | MediaPipe Hand Landmarker (Google) | Deteksi tangan dan landmark, tidak dilatih ulang | https://developers.google.com/mediapipe/solutions/vision/hand_landmarker/python |
 | Bobot ImageNet torchvision (ResNet18, MobileNetV3-Small) | Inisialisasi model CNN v2 | https://pytorch.org/vision/stable/models.html |
 
