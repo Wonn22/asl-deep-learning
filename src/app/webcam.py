@@ -442,6 +442,9 @@ def main(argv=None):
         if args.no_display:
             print(json.dumps(result, sort_keys=True))
         return 0
+    except KeyboardInterrupt:
+        print("Stopped by user.", file=sys.stderr)
+        return 0
     except Exception as exc:
         print(f"Webcam app error: {exc}", file=sys.stderr)
         return 1
