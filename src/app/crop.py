@@ -25,7 +25,6 @@ def square_crop(frame: np.ndarray, bbox, pad: float = 0.25) -> tuple[np.ndarray,
     cx, cy = (x1 + x2) / 2.0, (y1 + y2) / 2.0
     left = int(np.floor(cx - side / 2))
     top = int(np.floor(cy - side / 2))
-    # Shift when the desired square fits; otherwise retain its center and replicate edges.
     if side <= w:
         left = min(max(left, 0), w - side)
     if side <= h:

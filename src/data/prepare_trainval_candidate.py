@@ -55,7 +55,6 @@ def extract_features(raw: Path, rows: list[dict], workers: int) -> tuple[np.ndar
                 or record.pixel_sha256 != row["pixel_sha256"]):
             raise ValueError(f"Source image no longer matches its pinned audit: {rel}")
         return index, int(record.dhash64, 16), thumbnail
-    # Executor.map preserves source ordering; only compact features are retained.
     with ThreadPoolExecutor(max_workers=workers) as pool:
         for count, (index, value, thumbnail) in enumerate(pool.map(read, enumerate(rows)), 1):
             hashes[index] = value

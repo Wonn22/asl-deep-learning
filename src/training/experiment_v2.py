@@ -130,7 +130,6 @@ def run(experiment: str, output: Path, dataset_root: Path, resume: bool = False)
             loaders.train.dataset.is_train = False
         return loaders
 
-    # Keep the historical runner bytes and its module globals intact.
     isolated = dict(v2.run.__globals__)
     check_model = v2.preflight
     if experiment == 'e3':

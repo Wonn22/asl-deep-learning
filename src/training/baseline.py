@@ -361,7 +361,6 @@ def run(dataset_root: Path, bundle_dir: Path, output_dir: Path, resume: bool = F
         _write_history(output_dir, history)
         estimated = _runtime_estimate(history)
 
-        # Restore RNG after reconciliation and artifact writes.
         _restore_rng(latest["rng_state"], loaders.train)
     else:
         history = []
@@ -413,7 +412,6 @@ def run(dataset_root: Path, bundle_dir: Path, output_dir: Path, resume: bool = F
                 state["status"] = "running"
 
             state.update({"epoch": epoch, "history": history})
-            # Save latest first so an interrupted best write can be recovered from it.
             _save_latest(output_dir, model, optimizer, loaders.train, state)
             if improved:
                 save_checkpoint(

@@ -13,8 +13,6 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-# Import sets cuBLAS configuration before torch initialization and supplies the
-# existing atomic artifact/RNG/history primitives, without executing its run().
 from src.training import resnet18_baseline as artifacts
 import numpy as np
 import torch
@@ -206,7 +204,6 @@ def run(model_id: str, dataset_root: Path, bundle: Path, output: Path, resume: b
         except BaseException as error:
             artifacts._json_write(output / 'interruption.json', dict(status='preflight_failed', error=repr(error), test_partition_access='not_used'))
             raise
-    # Preflight tensors never become the experiment starting checkpoint.
     handle = build_model(model_id, seed=config['seed'], load_pretrained=model_id != 'custom_cnn')
     handle.model.to(device)
     if any(not p.requires_grad for p in handle.model.parameters()) or handle.parameter_count != PARAMETERS[model_id]:
@@ -294,7 +291,6 @@ def run(model_id: str, dataset_root: Path, bundle: Path, output: Path, resume: b
                 print(json.dumps(row), flush=True)
                 if epoch == 2:
                     print('RUNTIME_ESTIMATE_AFTER_EPOCH_2 ' + json.dumps(estimate(state['history'], config)), flush=True)
-                # Bookkeeping must not shift dropout/shuffle RNG relative to resume.
                 artifacts._restore_rng(end_epoch_rng, loaders.train)
                 if state['status'] in TERMINAL:
                     break

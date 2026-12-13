@@ -237,8 +237,6 @@ def main(argv=None):
             h, w = frame.shape[:2]
             rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
             t = time.perf_counter()
-            # Detect on the original, unmirrored camera frame; MediaPipe handedness
-            # labels assume selfie mirroring, so Left here triggers crop correction.
             bbox = detector.detect(rgb)
             handedness = getattr(detector, "last_handedness", None)
             stages["detect"].append((time.perf_counter() - t) * 1000)

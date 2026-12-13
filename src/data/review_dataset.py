@@ -15,7 +15,6 @@ from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-# Handle import when run directly as script from arbitrary working directories
 try:
     from src.data.inspect_dataset import (
         check_ancestry,
@@ -450,7 +449,6 @@ def build_paginated_gallery(
     total_candidates = len(candidates)
     num_pages = max(1, (total_candidates + page_size - 1) // page_size)
 
-    # Map label pairs to the first page number where they appear
     label_pair_first_page = {}
     label_pair_first_id = {}
     type_first_page = {}
@@ -487,7 +485,6 @@ def build_paginated_gallery(
             }
         )
 
-    # Build filter navigation sections
     type_links_html = " ".join(
         f'<a href="pages/page_{page_num:04d}.html" class="nav-chip">{html.escape(ptype)} (Hal {page_num})</a>'
         for ptype, page_num in sorted(type_first_page.items())
@@ -942,7 +939,6 @@ def review(
     exact_candidates = derive_exact_test_train_cases(records)
     print(f"Derived {len(exact_candidates)} exact test-train duplicate cases.", file=sys.stderr, flush=True)
 
-    # Verify raw byte integrity for all exact candidates too
     path_to_rec = {r["relative_path"]: r for r in records}
     exact_records_to_verify = []
     for ec in exact_candidates:
@@ -981,7 +977,6 @@ def review(
     print("Generating paginated static review gallery in Indonesian...", file=sys.stderr, flush=True)
     build_paginated_gallery(raw, dest, all_candidates, coverage, len(exact_candidates), page_size=page_size)
 
-    # Recheck read source hashes after artifact generation
     read_paths = {c.path_a for c in all_candidates} | {c.path_b for c in all_candidates}
     verify_raw_byte_integrity(raw, [path_to_rec[path] for path in sorted(read_paths)])
 

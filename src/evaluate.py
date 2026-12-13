@@ -123,7 +123,6 @@ def freeze_models(output: Path) -> tuple[dict, object]:
         checks["reload_forward"] = tuple(logits.shape) == (1, 27) and bool(torch.isfinite(logits).all())
         if not all(checks.values()):
             raise ValueError(f"Freeze evidence missing/inconsistent for {model_id}: {checks}")
-        # These files implement inference; runner-only edits do not alter frozen weights.
         for source in ("src/data/pipeline.py", "src/data/inspect_dataset.py", "src/data/prepare_dataset.py",
                        "src/models/model_zoo.py", "src/training/checkpoint.py"):
             if sha256(ROOT / source) != provenance["source_sha256"][source]:

@@ -48,8 +48,6 @@ class HandDetector:
         result = self._landmarker.detect_for_video(image, self._timestamp_ms)
         if not result.hand_landmarks:
             return None
-        # MediaPipe handedness assumes a mirrored (selfie) image, so labels may be
-        # inverted on these unmirrored frames. Display the reported value as-is.
         handedness = getattr(result, "handedness", None)
         if handedness and handedness[0]:
             category = handedness[0][0]

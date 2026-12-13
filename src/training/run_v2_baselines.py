@@ -54,7 +54,6 @@ def preservation():
 
 def execute(output_root: Path):
     output_root = output_root.absolute()
-    # The controller may create only a new run directly under model_stage/date.
     expected_parent = ROOT / 'results/model_stage/20261026'
     if output_root.parent.resolve() != expected_parent.resolve():
         raise ValueError('Output must be a new dedicated run under results/model_stage/20261026')

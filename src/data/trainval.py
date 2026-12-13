@@ -129,8 +129,6 @@ def verify_train_val_bundle(bundle_dir: Path | str) -> VerifiedTrainVal:
 
     train_rows = _read_split(bundle / "train.csv", "train")
     val_rows = _read_split(bundle / "val.csv", "val")
-    # Group IDs alone cannot prove isolation: malformed/re-pinned metadata can
-    # assign distinct groups to identical source files or decoded images.
     for key, description in (
         ("relative_path", "paths"), ("group_id", "groups"),
         ("byte_sha256", "byte hashes"), ("pixel_sha256", "pixel hashes"),

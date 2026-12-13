@@ -77,8 +77,6 @@ def audit(dataset_root: Path, bundle_dir: Path, output_dir: Path, *, samples_per
     verified = verify_train_val_bundle(bundle)
     targets, scheduled = select_pairs(verified.train_rows, verified.val_rows, samples_per_class,
                                       neighbors, extra_val_paths)
-    # inspect_file shares the original audit's byte/pixel hashing, dHash and
-    # RGBA thumbnail policy. Every image comes from these verified rows only.
     cache = {}
     def feature(row):
         rel = row["relative_path"]

@@ -6,8 +6,6 @@ import hashlib
 import json
 import math
 import os
-# cuBLAS reads this setting during CUDA initialization; set it before importing
-# torch so deterministic-algorithm mode can cover CUDA matrix multiplications.
 os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
 import platform
 import random
@@ -353,8 +351,6 @@ def _runtime_estimate(history: list[dict], current_epoch: int) -> dict | None:
         return None
     first_two = history[:2]
     observed = [row["epoch_seconds"] for row in first_two]
-    # This is a forecast made at epoch 2; preserve its horizon in every later
-    # live/final report instead of shrinking it as training advances.
     remaining = max(0, CONFIG["max_epochs"] - 2)
     return {
         "basis": "single actual run; first two completed epochs",
