@@ -75,6 +75,25 @@ copy results\v3\landmark_mlp_final\landmark_mlp.pt models\landmark_mlp.pt
 .\.venv-app\Scripts\python.exe src\v3\cv_signers.py   # uji antar-signer: 5 putaran, 2 signer ditahan per putaran
 ```
 
+## Aplikasi web (berjalan di browser)
+
+Folder `web/` berisi aplikasi statis: kamera, MediaPipe JS, dan model landmark MLP semuanya berjalan di browser, tanpa server Python dan tanpa mengirim video ke mana pun. Ada mode Bebas, Kuis, dan Panduan huruf (foto contoh A-Y tanpa J dan Z).
+
+```powershell
+.\.venv-app\Scripts\python.exe -m http.server 8000 --directory web
+```
+
+Buka http://localhost:8000. Kamera hanya bisa dipakai lewat `localhost` atau `https`, jadi halaman tidak bisa dibuka langsung dari file. Untuk dipublikasikan, unggah isi `web/` ke hosting statis apa pun (misalnya GitHub Pages).
+
+Model web diekspor dari `models/landmark_mlp.pt`, dengan BatchNorm digabung ke lapisan linear. Ulangi ekspor setiap kali model dilatih ulang:
+
+```powershell
+.\.venv-app\Scripts\python.exe -m src.app.export_web_assets   # model, data uji paritas, foto contoh huruf
+node --test web/tests/parity.test.mjs web/tests/quiz.test.mjs   # fitur dan probabilitas JS harus sama dengan Python
+```
+
+`web/tests/selftest.html` (dibuka lewat server di atas) menjalankan MediaPipe JS dan model pada 24 foto contoh di browser. Folder `web/vendor/mediapipe` adalah salinan `@mediapipe/tasks-vision` 1.4.0 (Apache-2.0) agar aplikasi jalan tanpa internet.
+
 ## Sumber data dan model terlatih
 
 | Sumber | Peran | Tautan |
