@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="id">
+<head><meta charset="utf-8"><title>Self-test: MediaPipe JS + MLP</title></head>
+<body>
+<pre id="out">running…</pre>
+<script type="module">
+
+import { createLandmarker, readHand } from '../js/detector.js';
+import { LandmarkMLP } from '../js/features.js';
+import { LETTERS } from '../js/quiz.js';
+
+const out = document.getElementById('out');
+try {
+  const model = await LandmarkMLP.load('../model/landmark_mlp.json');
+  const landmarker = await createLandmarker('IMAGE');
+  const rows = [];
+  for (const letter of LETTERS) {
+    const img = new Image();
+    img.src = `../assets/letters/${letter}.jpg`;
+    await img.decode();
+    const hand = readHand(landmarker.detect(img));
+    if (!hand) { rows.push({ letter, detected: false }); continue; }
+    const probs = model.predict(hand.landmarks, hand.left, img.naturalWidth / img.naturalHeight);
+    const top = probs.indexOf(Math.max(...probs));
+    rows.push({ letter, detected: true, hand: hand.label, predicted: model.classNames[top], p: +probs[top].toFixed(3) });
+  }
+  const correct = rows.filter((r) => r.predicted === r.letter).length;
+  window.__result = { correct, total: rows.length, rows };
+  out.textContent = `${correct}/${rows.length} correct\n` + rows.map((r) => JSON.stringify(r)).join('\n');
+} catch (error) {
+  window.__result = { error: String(error) };
+  out.textContent = `ERROR: ${error}`;
+}
+</script>
+</body>
+</html>

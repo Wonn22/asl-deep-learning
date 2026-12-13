@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#4426e0">
+  <title>ASL Huruf — belajar abjad bahasa isyarat lewat webcam</title>
+  <meta name="description" content="Latihan huruf bahasa isyarat ASL (A–Y) dengan webcam. Semua berjalan di browser, video tidak dikirim ke mana pun.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%234426e0'/%3E%3Cg fill='%23ffd23f'%3E%3Crect x='6' y='19' width='5' height='14' rx='2.5'/%3E%3Crect x='13' y='9' width='5' height='24' rx='2.5'/%3E%3Crect x='20' y='6' width='5' height='27' rx='2.5'/%3E%3Crect x='27' y='12' width='5' height='21' rx='2.5'/%3E%3C/g%3E%3C/svg%3E">
+  <link rel="preload" href="assets/fonts/CabinetGrotesk-800.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/Satoshi-500.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body data-view="intro" data-mode="free" data-quiz="setup">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <filter id="duotone" color-interpolation-filters="sRGB">
+      <feColorMatrix type="matrix" values="0.3 0.59 0.11 0 0  0.3 0.59 0.11 0 0  0.3 0.59 0.11 0 0  0 0 0 1 0"/>
+      <feComponentTransfer>
+        <feFuncR type="table" tableValues="0.102 0.455"/>
+        <feFuncG type="table" tableValues="0.043 0.337"/>
+        <feFuncB type="table" tableValues="0.384 0.949"/>
+      </feComponentTransfer>
+    </filter>
+  </svg>
+  <div class="world" aria-hidden="true">
+    <video id="video" playsinline muted></video>
+    <canvas id="scene"></canvas>
+  </div>
+
+  <header class="bar">
+    <a class="brand" href="#" aria-label="ASL Huruf, ke awal">
+      <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
+        <rect x="3" y="17" width="6" height="19" rx="3"/><rect x="11" y="7" width="6" height="29" rx="3"/>
+        <rect x="19" y="3" width="6" height="33" rx="3"/><rect x="27" y="9" width="6" height="27" rx="3"/>
+        <rect x="35" y="19" width="4" height="12" rx="2"/>
+      </svg>
+      <span>ASL Huruf</span>
+    </a>
+    <nav class="tabs" role="tablist" aria-label="Mode">
+      <button role="tab" class="tab" data-mode="free" aria-selected="true">Bebas</button>
+      <button role="tab" class="tab" data-mode="quiz" aria-selected="false">Kuis</button>
+      <button role="tab" class="tab" data-mode="guide" aria-selected="false">Panduan</button>
+    </nav>
+    <button class="link-pill" id="aboutBtn" type="button">Tentang</button>
+  </header>
+
+  <main>
+    <section class="screen intro" id="intro" aria-labelledby="introTitle">
+      <div class="intro-letter" id="introLetter" aria-hidden="true">Halo</div>
+      <div class="intro-copy">
+        <h1 id="introTitle">Belajar abjad isyarat ASL</h1>
+        <p class="lead">Tunjukkan huruf dengan tanganmu. Kamera dan jaringan saraf kecil menebaknya langsung.</p>
+        <div class="intro-actions">
+          <button class="btn primary big" id="startBtn" type="button">Mulai kamera</button>
+          <button class="btn quiet" id="introGuide" type="button">Lihat panduan huruf dulu</button>
+        </div>
+        <p class="cover-note" id="coverNote" role="status"></p>
+        <p class="privacy">Video diproses di browser kamu dan tidak dikirim atau disimpan di mana pun. Huruf J dan Z tidak ada karena keduanya gerakan, bukan pose diam.</p>
+      </div>
+    </section>
+
+    <section class="screen live" id="live" hidden>
+      <div id="panelFree" class="free">
+        <div class="readout" aria-live="polite">
+          <div class="readout-letter dim" id="freeLetter">–</div>
+          <p class="readout-status"><span id="freeStatus">Kamera belum menyala</span> <span class="readout-conf" id="freeConf"></span></p>
+        </div>
+        <aside class="sheet" aria-label="Tebakan dan contoh">
+          <h2>Tebakan teratas</h2>
+          <ol class="bars" id="freeBars"></ol>
+          <figure class="reference" id="freeRef">
+            <figcaption id="freeRefCap">Tunjukkan tangan ke kamera.</figcaption>
+          </figure>
+        </aside>
+        <p class="tips">Tangan sekitar satu lengan dari kamera, latar polos, cahaya cukup.</p>
+      </div>
+
+      <div id="panelQuiz" class="quiz" hidden>
+        <div id="quizSetup" class="takeover">
+          <div class="takeover-inner">
+            <h2>Kuis huruf</h2>
+            <p class="lead">Bentuk huruf yang diminta, lalu tahan sebentar sampai bar penuh. Tiap huruf diberi waktu 8 detik.</p>
+            <fieldset class="choice">
+              <legend>Jumlah soal</legend>
+              <label><input type="radio" name="quizCount" value="5"><span>5 huruf</span></label>
+              <label><input type="radio" name="quizCount" value="10" checked><span>10 huruf</span></label>
+              <label><input type="radio" name="quizCount" value="24"><span>Semua (24)</span></label>
+            </fieldset>
+            <fieldset class="choice">
+              <legend>Tingkat</legend>
+              <label><input type="radio" name="quizDifficulty" value="normal" checked><span>Normal</span></label>
+              <label><input type="radio" name="quizDifficulty" value="lenient"><span>Longgar</span></label>
+            </fieldset>
+            <p class="fine">Longgar: huruf yang mirip (misalnya M dan N) dianggap benar jika hampir.</p>
+            <button class="btn primary big" id="quizStart" type="button">Mulai kuis</button>
+          </div>
+        </div>
+
+        <div id="quizPlay" class="play" hidden>
+          <div class="quiz-head">
+            <span class="pill" id="quizCounter">Soal 1 / 10</span>
+            <span class="pill" id="quizScore">Skor 0</span>
+          </div>
+          <div class="target" id="quizTargetBox">
+            <p class="target-ask">Tunjukkan huruf</p>
+            <div class="target-letter" id="quizTarget">A</div>
+            <p class="target-hint" id="quizHint"></p>
+          </div>
+          <aside class="sheet peek" id="quizRef" hidden aria-label="Contoh huruf"></aside>
+          <div class="dock">
+            <p class="quiz-status" id="quizStatus" aria-live="polite"></p>
+            <div class="meter" aria-label="Waktu"><span>Waktu</span><div class="track"><div class="fill time" id="quizTime"></div></div></div>
+            <div class="meter" aria-label="Tahan bentuk huruf"><span>Tahan</span><div class="track"><div class="fill hold" id="quizHold"></div></div></div>
+            <div class="row">
+              <button class="btn" id="quizPeek" type="button">Lihat contoh</button>
+              <button class="btn" id="quizSkip" type="button">Lewati</button>
+              <button class="btn quiet" id="quizStop" type="button">Berhenti</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="quizEnd" class="takeover" hidden>
+          <div class="takeover-inner">
+            <h2>Selesai</h2>
+            <p class="big-score" id="quizFinal"></p>
+            <ul class="results" id="quizResults"></ul>
+            <button class="btn primary big" id="quizAgain" type="button">Main lagi</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="screen guide" id="guide" hidden aria-labelledby="guideTitle">
+      <div class="guide-head">
+        <h2 id="guideTitle">Panduan huruf</h2>
+        <p class="lead">Tirukan bentuk jari dan arah tangannya. Klik gambar untuk memperbesar.</p>
+      </div>
+      <div class="guide-grid" id="guideGrid"></div>
+    </section>
+  </main>
+
+  <dialog id="zoom"><form method="dialog"><button class="btn primary">Tutup</button></form></dialog>
+
+  <dialog id="about" aria-labelledby="aboutTitle">
+    <h2 id="aboutTitle">Tentang</h2>
+    <div class="about-copy">
+      <p>Pengenalan: MediaPipe Hand Landmarker (Google) mencari 21 titik tangan, lalu jaringan saraf kecil (MLP) menebak huruf dari titik-titik itu. Semua dihitung di browser. Tangan 3D digambar dengan three.js dari titik yang sama.</p>
+      <p>Data latih: <a href="https://www.kaggle.com/datasets/grassknoted/asl-alphabet">ASL Alphabet (Kaggle)</a> dan
+        <a href="https://data.mendeley.com/datasets/j4y5w2c8w9">ASL-HG (Mendeley Data, CC BY 4.0)</a>.
+        Foto contoh huruf berasal dari ASL-HG.</p>
+    </div>
+    <form method="dialog"><button class="btn primary">Tutup</button></form>
+  </dialog>
+
+  <footer class="foot">
+    <p>Pengenalan: MediaPipe Hand Landmarker (Google) mencari 21 titik tangan, lalu jaringan saraf kecil (MLP) menebak huruf dari titik-titik itu. Semua dihitung di browser.</p>
+    <p>Data latih: <a href="https://www.kaggle.com/datasets/grassknoted/asl-alphabet">ASL Alphabet (Kaggle)</a> dan
+      <a href="https://data.mendeley.com/datasets/j4y5w2c8w9">ASL-HG (Mendeley Data, CC BY 4.0)</a>.
+      Foto contoh huruf berasal dari ASL-HG.</p>
+  </footer>
+
+  <script src="vendor/motion/motion.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

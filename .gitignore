@@ -59,6 +59,8 @@ test_*.py
 /scratch/
 /tmp/
 *.task
+# The browser app ships the MediaPipe hand model so it works without internet.
+!/web/model/hand_landmarker.task
 
 # Ruflo local secrets and runtime data
 .env.local
